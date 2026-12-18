@@ -382,9 +382,21 @@ behavior are PC checks (see CARA). Updates are NOT delivered by the
 installer; the app offers a manual "Periksa Pembaruan" check at the
 bottom of Settings (moved there from the About modal in §171). The
 startup auto-check (if enabled) only checks and notifies — answering Yes
-opens the release page in the browser; it never downloads or installs.
+opens the Keystream page in the browser; it never downloads or installs.
 The manual check downloads the installer only after the user confirms
 "Perbarui Sekarang".
+
+Update source (18 Des 2026): updates come straight from the ScriptLab
+server, not GitHub — the GitHub repo keeps source code only and carries
+no releases. `UpdateChecker` reads the manifest at
+`https://api.clipbot.id/api/keystream/update`
+(`{ok, tag, version, notes, publishedAt, downloadUrl, sha256, size}`),
+maps it onto the same `ReleaseInfo` shape as before, and downloads the
+installer from the manifest's `downloadUrl` (fallback
+`https://api.clipbot.id/api/keystream/download`). The "open page"
+actions point at `https://scriptlab.web.id/keystream.html`. Publishing
+an update = replacing `KeystreamSetup.exe` + the manifest values on the
+server; the tag-change gate (B-03) is unchanged.
 
 The wizard lets the user choose the install folder (editable path plus a
 Browse button; the path must be absolute and creatable). A fresh install

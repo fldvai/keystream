@@ -11,7 +11,7 @@ using Keystream.Core.Localization;
 
 namespace Keystream.App.Services;
 
-/// <summary>One GitHub release, as the update check reports it.</summary>
+/// <summary>One server release manifest entry, as the update check reports it.</summary>
 public sealed record ReleaseInfo(string Tag, string PageUrl, string? Notes, string? PublishedAt, string? DownloadUrl);
 
 /// <summary>Outcome of one update check: either a release, or a
@@ -21,8 +21,13 @@ public sealed record UpdateCheckResult(ReleaseInfo? Release, string? FailureReas
 /// <summary>Update check and automated setup downloader service.</summary>
 public static class UpdateChecker
 {
+    // Update manifest served by the ScriptLab server (18 Des 2026: the
+    // GitHub repo keeps source only, no releases; updates come straight
+    // from the server).
     private const string LatestReleaseUrl =
-        "https://api.github.com/repos/fldvai/keystream/releases/latest";
+        "https://api.clipbot.id/api/keystream/update";
+    private const string ReleasePageUrl = "https://scriptlab.web.id/keystream.html";
+    private const string FallbackDownloadUrl = "https://api.clipbot.id/api/keystream/download";
     private const int MaxReleaseNotesLength = 500;
 
     private static readonly HttpClient Http = new()
@@ -31,7 +36,6 @@ public static class UpdateChecker
         DefaultRequestHeaders =
         {
             UserAgent = { new ProductInfoHeaderValue("Keystream", "1.0") },
-            Accept = { new MediaTypeWithQualityHeaderValue("application/vnd.github+json") },
         },
     };
 
@@ -92,49 +96,29 @@ public static class UpdateChecker
             using var stream = await response.Content.ReadAsStreamAsync();
             using var doc = await JsonDocument.ParseAsync(stream);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("tag_name", out var tagProp)
+            if (!root.TryGetProperty("tag", out var tagProp)
                 || tagProp.ValueKind != JsonValueKind.String
                 || string.IsNullOrWhiteSpace(tagProp.GetString()))
                 return new UpdateCheckResult(null, Localizer.Get("S1783"));
 
             string tag = tagProp.GetString()!;
-            string pageUrl = root.TryGetProperty("html_url", out var urlProp)
-                && urlProp.ValueKind == JsonValueKind.String
-                ? urlProp.GetString() ?? "" : "";
 
-            if (string.IsNullOrWhiteSpace(pageUrl))
-                return new UpdateCheckResult(null, Localizer.Get("S1783"));
+            string? notes = root.TryGetProperty("notes", out var notesProp)
+                && notesProp.ValueKind == JsonValueKind.String
+                ? notesProp.GetString() : null;
 
-            string? notes = root.TryGetProperty("body", out var bodyProp)
-                && bodyProp.ValueKind == JsonValueKind.String
-                ? bodyProp.GetString() : null;
-
-            string? publishedAt = root.TryGetProperty("published_at", out var dateProp)
+            string? publishedAt = root.TryGetProperty("publishedAt", out var dateProp)
                 && dateProp.ValueKind == JsonValueKind.String
                 ? dateProp.GetString() : null;
 
-            string? downloadUrl = null;
-            if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var asset in assetsProp.EnumerateArray())
-                {
-                    if (asset.TryGetProperty("name", out var nameProp)
-                        && nameProp.GetString()?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true)
-                    {
-                        if (asset.TryGetProperty("browser_download_url", out var dlProp)
-                            && dlProp.ValueKind == JsonValueKind.String)
-                        {
-                            downloadUrl = dlProp.GetString();
-                            break;
-                        }
-                    }
-                }
-            }
+            string? downloadUrl = root.TryGetProperty("downloadUrl", out var dlProp)
+                && dlProp.ValueKind == JsonValueKind.String
+                ? dlProp.GetString() : null;
 
             if (string.IsNullOrWhiteSpace(downloadUrl))
-                downloadUrl = $"https://github.com/fldvai/keystream/releases/download/{tag}/KeystreamSetup.exe";
+                downloadUrl = FallbackDownloadUrl;
 
-            return new UpdateCheckResult(new ReleaseInfo(tag, pageUrl, notes, publishedAt, downloadUrl), null);
+            return new UpdateCheckResult(new ReleaseInfo(tag, ReleasePageUrl, notes, publishedAt, downloadUrl), null);
         }
         catch (HttpRequestException)
         {
@@ -166,7 +150,7 @@ public static class UpdateChecker
 
     public static void DownloadAndInstall(Window? owner, ReleaseInfo release)
     {
-        string downloadUrl = release.DownloadUrl ?? $"https://github.com/fldvai/keystream/releases/download/{release.Tag}/KeystreamSetup.exe";
+        string downloadUrl = release.DownloadUrl ?? FallbackDownloadUrl;
         string tempDir = Path.Combine(Path.GetTempPath(), "KeystreamUpdate");
         string targetExe = Path.Combine(tempDir, "KeystreamSetup.exe");
 
